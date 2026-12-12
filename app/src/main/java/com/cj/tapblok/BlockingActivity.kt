@@ -183,8 +183,7 @@ fun BlockingScreen(
     var breaksRemaining by rememberSaveable { mutableStateOf(0) }
 
     LaunchedEffect(key1 = Unit) {
-        val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-        breaksRemaining = prefs.getInt("breaks_remaining", 0)
+        breaksRemaining = SessionState.prefs(context).getInt(SessionState.KEY_BREAKS_REMAINING, 0)
 
         val pm = context.packageManager
         try {
@@ -297,8 +296,9 @@ fun BlockingScreen(
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedButton(
                     onClick = {
-                        val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-                        prefs.edit { putInt("breaks_remaining", breaksRemaining - 1) }
+                        SessionState.prefs(context).edit {
+                            putInt(SessionState.KEY_BREAKS_REMAINING, breaksRemaining - 1)
+                        }
                         onTakeBreakClick()
                     },
                     modifier = Modifier.fillMaxWidth()

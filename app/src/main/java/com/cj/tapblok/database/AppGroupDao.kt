@@ -24,6 +24,10 @@ interface AppGroupDao {
     @Delete
     suspend fun delete(group: AppGroup)
 
+    /** Used by settings import, which replaces every group with the file's. */
+    @Query("DELETE FROM app_groups")
+    suspend fun deleteAll()
+
     @Query("SELECT * FROM app_groups WHERE groupId = :groupId")
     suspend fun get(groupId: String): AppGroup?
 

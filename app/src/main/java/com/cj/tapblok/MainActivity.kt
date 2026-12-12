@@ -151,13 +151,13 @@ fun MainScreen() {
                 val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
                 // If the OS killed the service mid-session (task swiped away, OEM task
                 // killer), monitoring_active is still true — resume the session silently
-                if (!isServiceRunning && prefs.getBoolean("monitoring_active", false) &&
+                if (!isServiceRunning && SessionState.isMonitoringActive(context) &&
                     hasUsagePermission && canDrawOverlays
                 ) {
                     startMonitoringService(context)
                     isServiceRunning = true
                 }
-                blockedAppAttempts = prefs.getInt("blocked_app_attempts", 0)
+                blockedAppAttempts = SessionState.prefs(context).getInt(SessionState.KEY_BLOCKED_APP_ATTEMPTS, 0)
                 overrideEnabled = prefs.getBoolean(AppSettings.KEY_OVERRIDE_ENABLED, true)
                 overrideSeconds = prefs.getInt(AppSettings.KEY_OVERRIDE_SECONDS, AppSettings.DEFAULT_OVERRIDE_SECONDS)
                 hasCameraPermission = ContextCompat.checkSelfPermission(

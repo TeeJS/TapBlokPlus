@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Backup rules for API 23–30. API 31+ uses data_extraction_rules.xml instead. -->
+<!-- Same contents as data_extraction_rules.xml: configuration only. session_state.xml and
+     usage_tracking.xml are left out by not being listed. -->
 <full-backup-content>
-    <!-- Back up only the blocked apps database (user configuration); session-state prefs are not included -->
     <include domain="database" path="app_database" />
+    <include domain="sharedpref" path="app_prefs.xml" />
 </full-backup-content>

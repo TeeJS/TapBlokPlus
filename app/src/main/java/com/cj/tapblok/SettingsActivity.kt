@@ -695,6 +695,8 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                 }
             )
         }
+
+        BackupRestoreSection(editable = editable)
     }
 
     // Re-check the lock when returning to the screen (e.g. a scheduled session started)

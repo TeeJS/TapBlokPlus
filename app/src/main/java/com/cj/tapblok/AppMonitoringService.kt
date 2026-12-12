@@ -39,6 +39,8 @@ class AppMonitoringService : Service() {
     private val serviceScope = CoroutineScope(Dispatchers.IO)
     private lateinit var db: AppDatabase
     private lateinit var prefs: android.content.SharedPreferences
+    /** This session's live state, kept apart from [prefs] so it is never backed up. */
+    private lateinit var sessionPrefs: android.content.SharedPreferences
     @Volatile private var blockedApps: Map<String, BlockedApp> = emptyMap()
     @Volatile private var groups: Map<String, AppGroup> = emptyMap()
     @Volatile private var isBreakActive = false
@@ -117,6 +119,7 @@ class AppMonitoringService : Service() {
         super.onCreate()
         db = AppDatabase.getDatabase(this)
         prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
+        sessionPrefs = SessionState.prefs(this)
         mediaPauser = MediaPauser(this)
         noticeState = UsageNotice(UsageNoticeOverlay(this))
         isRunning = true
@@ -139,10 +142,10 @@ class AppMonitoringService : Service() {
 
         Log.d("AppMonitoringService", "Service has started.")
 
-        prefs.edit {
-            putInt("breaks_remaining", prefs.getInt(AppSettings.KEY_BREAKS_ALLOWED, AppSettings.DEFAULT_BREAKS_ALLOWED))
-            putInt("blocked_app_attempts", 0)
-            putBoolean("monitoring_active", true)
+        sessionPrefs.edit {
+            putInt(SessionState.KEY_BREAKS_REMAINING, prefs.getInt(AppSettings.KEY_BREAKS_ALLOWED, AppSettings.DEFAULT_BREAKS_ALLOWED))
+            putInt(SessionState.KEY_BLOCKED_APP_ATTEMPTS, 0)
+            putBoolean(SessionState.KEY_MONITORING_ACTIVE, true)
         }
         // Fires on service restarts too, not just fresh sessions — companions must treat it
         // as idempotent ("a session is in force"), not as an edge trigger
@@ -347,7 +350,12 @@ class AppMonitoringService : Service() {
         startActivity(blockIntent)
         if (BuildConfig.DEBUG) Log.d("AppMonitoringService", "Blocked app detected: $packageName")
 
-        prefs.edit { putInt("blocked_app_attempts", prefs.getInt("blocked_app_attempts", 0) + 1) }
+        sessionPrefs.edit {
+            putInt(
+                SessionState.KEY_BLOCKED_APP_ATTEMPTS,
+                sessionPrefs.getInt(SessionState.KEY_BLOCKED_APP_ATTEMPTS, 0) + 1
+            )
+        }
     }
 
     private fun startBreak() {
@@ -370,7 +378,7 @@ class AppMonitoringService : Service() {
         super.onDestroy()
         isRunning = false
         noticeState.hide()
-        prefs.edit { putBoolean("monitoring_active", false) }
+        sessionPrefs.edit { putBoolean(SessionState.KEY_MONITORING_ACTIVE, false) }
         sendBroadcast(Intent(ACTION_SESSION_STOPPED), SessionStateProvider.READ_PERMISSION)
         serviceScope.cancel()
         breakTimer?.cancel()
@@ -380,7 +388,7 @@ class AppMonitoringService : Service() {
     // Some launchers kill the process when the app's task is swiped away; schedule a
     // restart so an active session survives "clear all apps"
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (prefs.getBoolean("monitoring_active", false)) {
+        if (sessionPrefs.getBoolean(SessionState.KEY_MONITORING_ACTIVE, false)) {
             val restartIntent = Intent(applicationContext, AppMonitoringService::class.java)
             val flags = PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
             val pendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

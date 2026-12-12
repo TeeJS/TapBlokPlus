@@ -50,7 +50,7 @@ class SessionStateProvider : ContentProvider() {
         // us actually needs.
         val prefs = AppSettings.prefs(context)
         return Bundle().apply {
-            putBoolean(KEY_SESSION_ACTIVE, prefs.getBoolean("monitoring_active", false))
+            putBoolean(KEY_SESSION_ACTIVE, SessionState.isMonitoringActive(context))
             putBoolean(KEY_STRICT_MODE, prefs.getBoolean(AppSettings.KEY_STRICT_MODE, false))
         }
     }

@@ -1,12 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Data extraction rules for API 31+. Pre-API 31 uses backup_rules.xml instead. -->
+<!--
+    What moves to a new phone: the user's configuration, and nothing else.
+      - app_database: blocked apps, groups, per-app limits, and the usage counters (so a
+        phone switch is not a free reset). Android adds the -wal and -journal files itself.
+      - app_prefs.xml: every value on the Settings screen, the QR unlock token, home location.
+    What stays behind, by not being listed (any <include> means "only these files"):
+      - session_state.xml: the session running right now. See SessionState.kt.
+      - usage_tracking.xml: a cursor into the old phone's usage-event log.
+-->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- Back up only the blocked apps database (user configuration); session-state prefs are not included -->
         <include domain="database" path="app_database" />
+        <include domain="sharedpref" path="app_prefs.xml" />
     </cloud-backup>
     <device-transfer>
-        <!-- Back up only the blocked apps database (user configuration); session-state prefs are not included -->
         <include domain="database" path="app_database" />
+        <include domain="sharedpref" path="app_prefs.xml" />
     </device-transfer>
 </data-extraction-rules>
