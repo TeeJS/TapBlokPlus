@@ -67,7 +67,6 @@ object SettingsFile {
         "home_lon" to SettingType.STRING,
         "home_radius_metres" to SettingType.INT,
         "home_radius_unit" to SettingType.STRING,
-        "home_radius_feet" to SettingType.INT,
         "override_enabled" to SettingType.BOOL,
         "override_seconds" to SettingType.INT,
         "breaks_allowed" to SettingType.INT,
@@ -210,7 +209,7 @@ object SettingsFile {
                     if (value !is String) throw Bad("$key is not text")
                     when (key) {
                         "default_tag_unlock_mode" -> readMode(value)
-                        "home_radius_unit" -> if (value != "m" && value != "ft") throw Bad("$key is not metres or feet")
+                        "home_radius_unit" -> if (value != "m" && value != "mi") throw Bad("$key is not metres or miles")
                         "home_lat" -> if (value.toDoubleOrNull()?.let { it in -90.0..90.0 } != true) throw Bad("$key is not a latitude")
                         "home_lon" -> if (value.toDoubleOrNull()?.let { it in -180.0..180.0 } != true) throw Bad("$key is not a longitude")
                     }

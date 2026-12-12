@@ -1,43 +1,69 @@
 package com.cj.tapblok
 
 import java.util.Locale
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
-/** How the home radius is shown. The radius itself is always stored in metres. */
+/** How the home radius is shown and typed. The radius itself is always stored in metres. */
 enum class DistanceUnit(val code: String, val label: String) {
     METRES("m", "Metres"),
-    FEET("ft", "Feet");
+    MILES("mi", "Miles");
 
     companion object {
         fun fromCode(code: String?): DistanceUnit? = entries.firstOrNull { it.code == code }
 
-        /** Feet where people use them (US, Liberia, Myanmar); metres everywhere else. */
+        /** Miles where people use them (US, UK, Liberia, Myanmar); metres everywhere else. */
         fun defaultFor(country: String): DistanceUnit =
-            if (country.uppercase(Locale.ROOT) in setOf("US", "LR", "MM")) FEET else METRES
+            if (country.uppercase(Locale.ROOT) in setOf("US", "GB", "LR", "MM")) MILES else METRES
     }
 }
 
-/** Pure metres/feet arithmetic for the home radius, kept apart from the UI so it can be tested. */
+/** Pure metres/miles arithmetic for the home radius, kept apart from the UI so it can be tested. */
 object Distance {
-    private const val METRES_PER_FOOT = 0.3048
-    private const val FEET_PER_MILE = 5280
+    private const val METRES_PER_MILE = 1609.344
 
-    fun feetToMetres(feet: Int): Int = (feet * METRES_PER_FOOT).roundToInt()
-
-    fun metresToFeet(metres: Int): Int = (metres / METRES_PER_FOOT).roundToInt()
+    fun milesToMetres(miles: Double): Int = (miles * METRES_PER_MILE).roundToInt()
 
     /**
-     * The feet figure to show for a stored radius. Converting to whole metres and back can be a
-     * foot or two off (500 ft -> 152 m -> 499 ft), so the number the user typed wins for as long
-     * as it still describes the stored radius.
+     * Miles to two decimals, without trailing zeros: "5", "0.1", "0.09". Two decimals is enough
+     * that any figure typed to two decimals reads back exactly as typed after being stored as
+     * whole metres.
      */
-    fun shownFeet(metres: Int, typedFeet: Int?): Int =
-        if (typedFeet != null && feetToMetres(typedFeet) == metres) typedFeet else metresToFeet(metres)
+    private fun milesText(metres: Int): String =
+        String.format(Locale.US, "%.2f", metres / METRES_PER_MILE).trimEnd('0').trimEnd('.')
 
-    fun formatMetres(metres: Int): String = "$metres m"
+    /** "150 m" or "5 mi". */
+    fun format(metres: Int, unit: DistanceUnit): String = when (unit) {
+        DistanceUnit.METRES -> "$metres m"
+        DistanceUnit.MILES -> "${milesText(metres)} mi"
+    }
 
-    /** "492 ft", or "1.2 mi" from a mile up. */
-    fun formatFeet(feet: Int): String =
-        if (feet < FEET_PER_MILE) "$feet ft"
-        else String.format(Locale.US, "%.1f mi", feet / FEET_PER_MILE.toDouble())
+    /** The bare number to pre-fill the edit box with. */
+    fun editText(metres: Int, unit: DistanceUnit): String = when (unit) {
+        DistanceUnit.METRES -> metres.toString()
+        DistanceUnit.MILES -> milesText(metres)
+    }
+
+    /** The largest value that may be typed, as text, never rounding up past [maxMetres]. */
+    fun maxText(maxMetres: Int, unit: DistanceUnit): String = when (unit) {
+        DistanceUnit.METRES -> "$maxMetres m"
+        DistanceUnit.MILES ->
+            String.format(Locale.US, "%.2f", floor(maxMetres / METRES_PER_MILE * 100) / 100) + " mi"
+    }
+
+    /**
+     * What the user typed, as metres, or null if it is not a usable distance. Miles take a
+     * decimal point (a comma is accepted too); metres are whole numbers.
+     */
+    fun parse(text: String, unit: DistanceUnit, maxMetres: Int): Int? {
+        val cleaned = text.trim().replace(',', '.')
+        val metres = when (unit) {
+            DistanceUnit.METRES -> cleaned.toIntOrNull()
+            DistanceUnit.MILES -> {
+                if (cleaned.isEmpty() || cleaned.any { !it.isDigit() && it != '.' }) return null
+                cleaned.toDoubleOrNull()?.takeIf { it.isFinite() && it <= 1_000 }?.let(::milesToMetres)
+            }
+        } ?: return null
+        return metres.takeIf { it in 0..maxMetres }
+    }
 }

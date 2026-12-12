@@ -68,10 +68,9 @@ object AppSettings {
     const val KEY_HOME_LAT = "home_lat"
     const val KEY_HOME_LON = "home_lon"
     const val KEY_HOME_RADIUS_M = "home_radius_metres"
-    // Display only. The radius is always stored in metres; these two just remember how the
-    // user likes to read it, and the feet figure they typed so it is shown back unchanged.
+    // Display only. The radius is always stored in metres; this remembers whether the user
+    // reads and types it in metres or miles.
     const val KEY_HOME_RADIUS_UNIT = "home_radius_unit"
-    const val KEY_HOME_RADIUS_FEET = "home_radius_feet"
 
     const val DEFAULT_OVERRIDE_SECONDS = 90
     const val DEFAULT_BREAKS_ALLOWED = 3
@@ -156,13 +155,10 @@ object AppSettings {
     fun homeRadiusMetres(context: Context): Int =
         prefs(context).getInt(KEY_HOME_RADIUS_M, DEFAULT_HOME_RADIUS_M)
 
-    /** The saved choice, or feet/metres by the phone's region until one is made. */
+    /** The saved choice, or miles/metres by the phone's region until one is made. */
     fun homeRadiusUnit(context: Context): DistanceUnit =
         DistanceUnit.fromCode(prefs(context).getString(KEY_HOME_RADIUS_UNIT, null))
             ?: DistanceUnit.defaultFor(Locale.getDefault().country)
-
-    fun homeRadiusTypedFeet(context: Context): Int? =
-        prefs(context).getInt(KEY_HOME_RADIUS_FEET, -1).takeIf { it >= 0 }
 
     /** "25 min", "1h 30m", or [zeroLabel] when minutes is 0 and a meaning was supplied. */
     fun formatMinutes(minutes: Int, zeroLabel: String? = null): String = when {
@@ -230,7 +226,6 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
         )
     }
     var radiusUnit by remember { mutableStateOf(AppSettings.homeRadiusUnit(context)) }
-    var radiusTypedFeet by remember { mutableStateOf(AppSettings.homeRadiusTypedFeet(context)) }
 
     // Held as state, and re-read on resume, so the warning clears the moment permission is
     // granted, whether from the prompt or from the system's app permissions page.
@@ -532,26 +527,13 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                         }
                     }
 
-                    val inFeet = radiusUnit == DistanceUnit.FEET
-                    MinutesRow(
-                        label = "Radius",
-                        caption = "How close counts as home",
-                        minutes = if (inFeet) Distance.shownFeet(homeRadius, radiusTypedFeet) else homeRadius,
+                    RadiusRow(
+                        metres = homeRadius,
+                        unit = radiusUnit,
                         enabled = editable,
-                        isDefault = homeRadius == AppSettings.DEFAULT_HOME_RADIUS_M,
-                        unitLabel = radiusUnit.label,
-                        maxValue = if (inFeet) Distance.metresToFeet(MAX_HOME_RADIUS_M) else MAX_HOME_RADIUS_M,
-                        format = { if (inFeet) Distance.formatFeet(it) else Distance.formatMetres(it) },
-                        onPicked = { picked ->
-                            // Always stored in metres. In feet, the typed figure is kept too so
-                            // it reads back as typed instead of a foot or two off.
-                            homeRadius = if (inFeet) Distance.feetToMetres(picked) else picked
-                            radiusTypedFeet = if (inFeet) picked else null
-                            prefs.edit {
-                                putInt(AppSettings.KEY_HOME_RADIUS_M, homeRadius)
-                                if (inFeet) putInt(AppSettings.KEY_HOME_RADIUS_FEET, picked)
-                                else remove(AppSettings.KEY_HOME_RADIUS_FEET)
-                            }
+                        onPicked = {
+                            homeRadius = it
+                            prefs.edit { putInt(AppSettings.KEY_HOME_RADIUS_M, it) }
                         }
                     )
                     Row(
@@ -576,10 +558,11 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                         }
                     }
                     Text(
-                        text = (if (inFeet) {
-                            "The default of 492 ft leans on Wi-Fi being on at home, where a fix " +
-                                "is usually accurate to 65–165 ft. With Wi-Fi off and GPS cold " +
-                                "indoors, fixes are often only accurate to 1,600 ft or worse"
+                        text = (if (radiusUnit == DistanceUnit.MILES) {
+                            "The default of 0.09 mi (about 500 ft) leans on Wi-Fi being on at " +
+                                "home, where a fix is usually accurate to 65–165 ft. With Wi-Fi " +
+                                "off and GPS cold indoors, fixes are often only accurate to a " +
+                                "third of a mile or worse"
                         } else {
                             "The default of 150 m leans on Wi-Fi being on at home, where a fix " +
                                 "is usually accurate to 20–50 m. With Wi-Fi off and GPS cold " +
@@ -835,6 +818,84 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
 }
 
 private const val MAX_HOME_RADIUS_M = 10_000
+
+/**
+ * The home radius, shown and typed in the chosen unit but always handed back in metres.
+ * Separate from [MinutesRow] because miles need a decimal point and that row is whole numbers.
+ */
+@Composable
+private fun RadiusRow(metres: Int, unit: DistanceUnit, enabled: Boolean, onPicked: (Int) -> Unit) {
+    var editing by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled) { editing = true }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = "Radius", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = "How close counts as home",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = Distance.format(metres, unit),
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (enabled) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+            )
+            Text(
+                text = if (metres == AppSettings.DEFAULT_HOME_RADIUS_M) "default" else "custom",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+
+    if (editing) {
+        var text by remember { mutableStateOf(Distance.editText(metres, unit)) }
+        val parsed = Distance.parse(text, unit, MAX_HOME_RADIUS_M)
+        val miles = unit == DistanceUnit.MILES
+
+        AlertDialog(
+            onDismissRequest = { editing = false },
+            title = { Text("Radius") },
+            text = {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { new ->
+                        text = new.filter { it.isDigit() || (miles && (it == '.' || it == ',')) }.take(6)
+                    },
+                    label = { Text(unit.label) },
+                    supportingText = {
+                        Text(
+                            (if (miles) "Decimals are fine, like 0.1. " else "") +
+                                "Up to ${Distance.maxText(MAX_HOME_RADIUS_M, unit)}."
+                        )
+                    },
+                    singleLine = true,
+                    isError = parsed == null,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = if (miles) androidx.compose.ui.text.input.KeyboardType.Decimal
+                                       else androidx.compose.ui.text.input.KeyboardType.Number
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { parsed?.let { editing = false; onPicked(it) } },
+                    enabled = parsed != null
+                ) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } }
+        )
+    }
+}
 
 /** Shared with [AppOverrideActivity] so the two screens read as one app, not two. */
 @Composable

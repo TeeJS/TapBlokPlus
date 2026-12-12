@@ -1,46 +1,71 @@
 package com.cj.tapblok
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DistanceTest {
+    private val max = 10_000
 
     @Test
-    fun `the default radius reads as 492 feet`() {
-        assertEquals(492, Distance.metresToFeet(150))
-        assertEquals(150, Distance.feetToMetres(492))
+    fun `five miles is stored as 8047 metres and reads back as five`() {
+        assertEquals(8047, Distance.parse("5", DistanceUnit.MILES, max))
+        assertEquals("5 mi", Distance.format(8047, DistanceUnit.MILES))
+        assertEquals("5", Distance.editText(8047, DistanceUnit.MILES))
+        assertEquals("8047 m", Distance.format(8047, DistanceUnit.METRES))
     }
 
     @Test
-    fun `a typed feet figure is shown back unchanged`() {
-        val metres = Distance.feetToMetres(500)
-        assertEquals(152, metres)
-        assertEquals(499, Distance.metresToFeet(metres))
-        assertEquals(500, Distance.shownFeet(metres, typedFeet = 500))
+    fun `the default radius reads as 0_09 miles`() {
+        assertEquals("0.09 mi", Distance.format(150, DistanceUnit.MILES))
+        assertEquals("150 m", Distance.format(150, DistanceUnit.METRES))
     }
 
     @Test
-    fun `a typed feet figure is dropped once the radius has moved`() {
-        assertEquals(492, Distance.shownFeet(150, typedFeet = 500))
-        assertEquals(492, Distance.shownFeet(150, typedFeet = null))
+    fun `any miles figure typed to two decimals reads back as typed`() {
+        for (hundredths in 0..621) {
+            val typed = String.format(java.util.Locale.US, "%.2f", hundredths / 100.0)
+                .trimEnd('0').trimEnd('.')
+            val metres = Distance.parse(typed, DistanceUnit.MILES, max)!!
+            assertEquals(typed, Distance.editText(metres, DistanceUnit.MILES))
+        }
     }
 
     @Test
-    fun `feet become miles from a mile up`() {
-        assertEquals("492 ft", Distance.formatFeet(492))
-        assertEquals("5279 ft", Distance.formatFeet(5279))
-        assertEquals("1.0 mi", Distance.formatFeet(5280))
-        assertEquals("6.2 mi", Distance.formatFeet(Distance.metresToFeet(10_000)))
-        assertEquals("150 m", Distance.formatMetres(150))
+    fun `miles accept a decimal point or comma`() {
+        assertEquals(161, Distance.parse("0.1", DistanceUnit.MILES, max))
+        assertEquals(161, Distance.parse("0,1", DistanceUnit.MILES, max))
+        assertEquals(161, Distance.parse(" .1 ", DistanceUnit.MILES, max))
+        assertEquals(0, Distance.parse("0", DistanceUnit.MILES, max))
     }
 
     @Test
-    fun `unit defaults to feet only where feet are used`() {
-        assertEquals(DistanceUnit.FEET, DistanceUnit.defaultFor("US"))
-        assertEquals(DistanceUnit.FEET, DistanceUnit.defaultFor("us"))
-        assertEquals(DistanceUnit.METRES, DistanceUnit.defaultFor("GB"))
+    fun `unusable input is refused`() {
+        assertNull(Distance.parse("", DistanceUnit.MILES, max))
+        assertNull(Distance.parse(".", DistanceUnit.MILES, max))
+        assertNull(Distance.parse("1.2.3", DistanceUnit.MILES, max))
+        assertNull(Distance.parse("-1", DistanceUnit.MILES, max))
+        assertNull(Distance.parse("1e3", DistanceUnit.MILES, max))
+        assertNull(Distance.parse("6.22", DistanceUnit.MILES, max))
+        assertNull(Distance.parse("1.5", DistanceUnit.METRES, max))
+        assertNull(Distance.parse("10001", DistanceUnit.METRES, max))
+        assertEquals(10_000, Distance.parse("10000", DistanceUnit.METRES, max))
+    }
+
+    @Test
+    fun `the stated maximum can itself be typed`() {
+        assertEquals("6.21 mi", Distance.maxText(max, DistanceUnit.MILES))
+        assertEquals(9994, Distance.parse("6.21", DistanceUnit.MILES, max))
+        assertEquals("10000 m", Distance.maxText(max, DistanceUnit.METRES))
+    }
+
+    @Test
+    fun `unit defaults to miles only where miles are used`() {
+        assertEquals(DistanceUnit.MILES, DistanceUnit.defaultFor("US"))
+        assertEquals(DistanceUnit.MILES, DistanceUnit.defaultFor("us"))
+        assertEquals(DistanceUnit.METRES, DistanceUnit.defaultFor("DE"))
         assertEquals(DistanceUnit.METRES, DistanceUnit.defaultFor(""))
-        assertEquals(DistanceUnit.FEET, DistanceUnit.fromCode("ft"))
-        assertEquals(null, DistanceUnit.fromCode("yd"))
+        assertEquals(DistanceUnit.MILES, DistanceUnit.fromCode("mi"))
+        assertNull(DistanceUnit.fromCode("ft"))
     }
 }
