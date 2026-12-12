@@ -1,6 +1,6 @@
 # TapBlokPlus — Settings survive a phone switch
 
-**Status:** APPROVED by T.J. 2026-12-11, including the three recommendations in section 7. Built and tested on both phones 2026-12-11. Still open: the printed-QR test (section 5, item 7) and the release.
+**Status:** APPROVED by T.J. 2026-12-11, including the three recommendations in section 7. Built and tested on both phones 2026-12-11. Released 2026-12-11: GitHub release `v1.5.1-build9` (signed APK) and Google Play Internal testing release `9 (1.5.1)`. Still open: the printed-QR test (section 5, item 7).
 
 ## Test results, 2026-12-11 (Pixel 8 Pro → Pixel 11 Pro XL)
 
@@ -20,7 +20,8 @@ Found during testing:
   Pixel Copy does carry this app's data, and the excluded `app_prefs` file was the whole cause.
 - Both phones' copies were installed by the Play Store (`com.android.vending`) as split APKs,
   and a release `.aab` was built on 2026-07-20. Section 4 names only a GitHub release.
-  **PROPOSED, needs T.J.:** whether versionCode 9 also goes to Play.
+  T.J. decided 2026-12-11: versionCode 9 goes to Play as well. Done, on the Internal testing
+  track where versionCode 8 was. PROJECT.md section 4 still says "Not Play"; that line is out of date.
 - With the local test transport, restore-on-reinstall did not fire; `bmgr restore` did. That
   is a property of the test transport, not of the rules.
 **Date:** 2026-12-11
