@@ -2,6 +2,9 @@ package com.cj.tapblok
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -14,19 +17,23 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import androidx.core.graphics.createBitmap
+import androidx.print.PrintHelper
 import com.cj.tapblok.ui.theme.TapBlokTheme
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.security.SecureRandom
 
@@ -85,6 +92,9 @@ fun QrCodeScreen(modifier: Modifier = Modifier, content: String) {
         }
     })
 
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -122,14 +132,66 @@ fun QrCodeScreen(modifier: Modifier = Modifier, content: String) {
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center
         )
+        // The text above says "print it", so the screen has to be able to. Hidden only on the
+        // rare device with no print service at all.
+        if (qrResult?.isSuccess == true && PrintHelper.systemSupportsPrint()) {
+            Spacer(modifier = Modifier.height(24.dp))
+            Button(
+                onClick = {
+                    scope.launch {
+                        val page = withContext(Dispatchers.Default) { buildPrintPage(content) }
+                        if (page != null) {
+                            PrintHelper(context).apply {
+                                scaleMode = PrintHelper.SCALE_MODE_FIT
+                                colorMode = PrintHelper.COLOR_MODE_MONOCHROME
+                            }.printBitmap("TapBlokPlus QR code", page)
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Print")
+            }
+        }
     }
 }
 
-private fun generateQrCode(content: String): Bitmap? {
+/**
+ * One printable page: a title, a line saying what the code does, and the code at roughly
+ * four inches across on US Letter. Printing the bare bitmap scaled to fit would fill the
+ * whole sheet with a single enormous code.
+ *
+ * 1700x2200 is Letter at 200 dpi; the print system scales it to fit A4 or anything else.
+ */
+private fun buildPrintPage(content: String): Bitmap? {
+    val qrSize = 800
+    val qr = generateQrCode(content, qrSize) ?: return null
+    val pageWidth = 1700
+    val pageHeight = 2200
+    val page = createBitmap(pageWidth, pageHeight, Bitmap.Config.RGB_565)
+    val canvas = Canvas(page)
+    canvas.drawColor(android.graphics.Color.WHITE)
+
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.BLACK
+        textAlign = Paint.Align.CENTER
+    }
+    paint.textSize = 96f
+    paint.typeface = Typeface.DEFAULT_BOLD
+    canvas.drawText("TapBlokPlus", pageWidth / 2f, 360f, paint)
+    paint.textSize = 48f
+    paint.typeface = Typeface.DEFAULT
+    canvas.drawText("Scan in TapBlokPlus to start or stop a session", pageWidth / 2f, 450f, paint)
+
+    canvas.drawBitmap(qr, (pageWidth - qrSize) / 2f, 560f, null)
+    return page
+}
+
+private fun generateQrCode(content: String, size: Int = 512): Bitmap? {
     val writer = QRCodeWriter()
     return try {
         val hints = mapOf(EncodeHintType.MARGIN to 1)
-        val bitMatrix = writer.encode(content, BarcodeFormat.QR_CODE, 512, 512, hints)
+        val bitMatrix = writer.encode(content, BarcodeFormat.QR_CODE, size, size, hints)
         val width = bitMatrix.width
         val height = bitMatrix.height
         val bmp = createBitmap(width, height, Bitmap.Config.RGB_565)
