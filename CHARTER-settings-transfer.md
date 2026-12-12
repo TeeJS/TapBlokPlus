@@ -1,6 +1,28 @@
 # TapBlokPlus — Settings survive a phone switch
 
-**Status:** APPROVED by T.J. 2026-12-11, including the three recommendations in section 7. Built; unit tests pass (20 new). Device tests (section 5, items 2 to 7) and the GitHub release are still to do.
+**Status:** APPROVED by T.J. 2026-12-11, including the three recommendations in section 7. Built and tested on both phones 2026-12-11. Still open: the printed-QR test (section 5, item 7) and the release.
+
+## Test results, 2026-12-11 (Pixel 8 Pro → Pixel 11 Pro XL)
+
+| Section 5 test | Result |
+|---|---|
+| 1. Unit round trip | Pass (20 new tests, 70 total) |
+| 2. Device-transfer rules, Android's D2D test mode | Pass: uninstall, reinstall, all 25 apps, 3 groups and 15 settings back, no session running |
+| 3. Cloud backup rules, local transport | Pass: data wiped, restored from the backup set, identical. Backup log shows only `app_database`, `app_database-wal` and `app_prefs.xml` |
+| 4. Export on old phone, import on new | Pass: identical |
+| 5. Import while a session runs | Pass: button disabled on the old phone, which had a session running |
+| 6. Damaged file | Pass: refused, nothing changed |
+| 7. Printed QR code unlocks on the new phone | Not run. The QR token in both phones' exports is identical |
+
+Found during testing:
+
+- Before any import, the new phone already held all 25 apps and 3 groups and no settings. So
+  Pixel Copy does carry this app's data, and the excluded `app_prefs` file was the whole cause.
+- Both phones' copies were installed by the Play Store (`com.android.vending`) as split APKs,
+  and a release `.aab` was built on 2026-07-20. Section 4 names only a GitHub release.
+  **PROPOSED, needs T.J.:** whether versionCode 9 also goes to Play.
+- With the local test transport, restore-on-reinstall did not fire; `bmgr restore` did. That
+  is a property of the test transport, not of the rules.
 **Date:** 2026-12-11
 
 ## Why this exists
