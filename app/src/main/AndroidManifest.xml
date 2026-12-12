@@ -37,6 +37,9 @@
          than registering a geofence. That's why there's no ACCESS_BACKGROUND_LOCATION here:
          nothing needs location while the app is away. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Asked for together with fine: on Android 12+ a request for fine location alone can be
+         ignored. Android already implied this permission; this only makes it explicit. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-feature
         android:name="android.hardware.location"
         android:required="false" />

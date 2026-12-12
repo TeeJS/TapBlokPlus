@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -22,6 +24,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import com.cj.tapblok.database.Defaults
 import com.cj.tapblok.database.TagUnlockMode
@@ -64,6 +68,10 @@ object AppSettings {
     const val KEY_HOME_LAT = "home_lat"
     const val KEY_HOME_LON = "home_lon"
     const val KEY_HOME_RADIUS_M = "home_radius_metres"
+    // Display only. The radius is always stored in metres; these two just remember how the
+    // user likes to read it, and the feet figure they typed so it is shown back unchanged.
+    const val KEY_HOME_RADIUS_UNIT = "home_radius_unit"
+    const val KEY_HOME_RADIUS_FEET = "home_radius_feet"
 
     const val DEFAULT_OVERRIDE_SECONDS = 90
     const val DEFAULT_BREAKS_ALLOWED = 3
@@ -148,6 +156,14 @@ object AppSettings {
     fun homeRadiusMetres(context: Context): Int =
         prefs(context).getInt(KEY_HOME_RADIUS_M, DEFAULT_HOME_RADIUS_M)
 
+    /** The saved choice, or feet/metres by the phone's region until one is made. */
+    fun homeRadiusUnit(context: Context): DistanceUnit =
+        DistanceUnit.fromCode(prefs(context).getString(KEY_HOME_RADIUS_UNIT, null))
+            ?: DistanceUnit.defaultFor(Locale.getDefault().country)
+
+    fun homeRadiusTypedFeet(context: Context): Int? =
+        prefs(context).getInt(KEY_HOME_RADIUS_FEET, -1).takeIf { it >= 0 }
+
     /** "25 min", "1h 30m", or [zeroLabel] when minutes is 0 and a meaning was supplied. */
     fun formatMinutes(minutes: Int, zeroLabel: String? = null): String = when {
         minutes == 0 && zeroLabel != null -> zeroLabel
@@ -213,9 +229,69 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
             if (AppSettings.homeLocation(context) != null) "Set" else "Not set — strict mode won't apply"
         )
     }
+    var radiusUnit by remember { mutableStateOf(AppSettings.homeRadiusUnit(context)) }
+    var radiusTypedFeet by remember { mutableStateOf(AppSettings.homeRadiusTypedFeet(context)) }
+
+    // Held as state, and re-read on resume, so the warning clears the moment permission is
+    // granted, whether from the prompt or from the system's app permissions page.
+    var hasLocation by remember { mutableStateOf(HomeGeofence.hasPermission(context)) }
+    // True once Android will no longer show the prompt (denied twice), or when only
+    // approximate location was granted. From then on the only way through is the app's
+    // permissions page, so the button changes to open that instead.
+    var locationBlocked by remember { mutableStateOf(false) }
+    var captureAfterGrant by remember { mutableStateOf(false) }
+
+    val captureHome: () -> Unit = {
+        capturingHome = true
+        scope.launch {
+            val fix = HomeGeofence.captureHere(context)
+            capturingHome = false
+            homeStatus = if (fix != null) {
+                AppSettings.setHomeLocation(context, fix.first, fix.second)
+                "Set from your current location"
+            } else {
+                "Couldn't get a location accurate enough — try again near a window, with Wi-Fi on"
+            }
+        }
+    }
+    // Fine and coarse are asked for together: on Android 12+ a request for fine location
+    // alone can be ignored by the system.
     val locationPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { /* state re-reads on the next recomposition */ }
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        hasLocation = HomeGeofence.hasPermission(context)
+        if (hasLocation) {
+            locationBlocked = false
+            if (captureAfterGrant) captureHome()
+        } else {
+            val approximateOnly = ContextCompat.checkSelfPermission(
+                context, Manifest.permission.ACCESS_COARSE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+            val activity = context as? android.app.Activity
+            locationBlocked = approximateOnly || activity == null ||
+                !ActivityCompat.shouldShowRequestPermissionRationale(
+                    activity, Manifest.permission.ACCESS_FINE_LOCATION
+                )
+        }
+        captureAfterGrant = false
+    }
+    val askForLocation: () -> Unit = {
+        if (locationBlocked) {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", context.packageName, null)
+                )
+            )
+        } else {
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
+    }
 
     val initialDefaults = remember { AppSettings.defaults(context) }
     var defaultSession by remember { mutableStateOf(initialDefaults.sessionMinutes) }
@@ -400,20 +476,31 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                     onCheckedChange = {
                         geofenceEnabled = it
                         prefs.edit { putBoolean(AppSettings.KEY_GEOFENCE_ENABLED, it) }
-                        if (it && !HomeGeofence.hasPermission(context)) {
-                            locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-                        }
+                        if (it && !hasLocation) askForLocation()
                     }
                 )
 
                 if (geofenceEnabled) {
-                    if (!HomeGeofence.hasPermission(context)) {
+                    if (!hasLocation) {
                         Text(
-                            text = "Location permission is needed. Without it, TapBlokPlus can't tell " +
-                                "whether you're home, and strict mode won't apply.",
+                            text = if (locationBlocked) {
+                                "Location permission is needed, and Android won't show the prompt " +
+                                    "again. Open the app's permissions, tap Location, choose " +
+                                    "“Allow only while using the app” and leave “Use precise " +
+                                    "location” on."
+                            } else {
+                                "Location permission is needed. Without it, TapBlokPlus can't tell " +
+                                    "whether you're home, and strict mode won't apply."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
+                        Button(
+                            onClick = askForLocation,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (locationBlocked) "Open app permissions" else "Allow location")
+                        }
                     }
 
                     Row(
@@ -431,16 +518,13 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                         TextButton(
                             enabled = editable && !capturingHome,
                             onClick = {
-                                capturingHome = true
-                                scope.launch {
-                                    val fix = HomeGeofence.captureHere(context)
-                                    capturingHome = false
-                                    homeStatus = if (fix != null) {
-                                        AppSettings.setHomeLocation(context, fix.first, fix.second)
-                                        "Set from your current location"
-                                    } else {
-                                        "Couldn't get a location accurate enough — try again near a window, with Wi-Fi on"
-                                    }
+                                if (hasLocation) {
+                                    captureHome()
+                                } else {
+                                    // Ask first, then carry on to the capture once it's granted,
+                                    // rather than failing with a message about accuracy.
+                                    captureAfterGrant = !locationBlocked
+                                    askForLocation()
                                 }
                             }
                         ) {
@@ -448,26 +532,61 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                         }
                     }
 
+                    val inFeet = radiusUnit == DistanceUnit.FEET
                     MinutesRow(
                         label = "Radius",
-                        caption = "How close counts as home, in metres",
-                        minutes = homeRadius,
+                        caption = "How close counts as home",
+                        minutes = if (inFeet) Distance.shownFeet(homeRadius, radiusTypedFeet) else homeRadius,
                         enabled = editable,
                         isDefault = homeRadius == AppSettings.DEFAULT_HOME_RADIUS_M,
-                        unitLabel = "Metres",
-                        maxValue = 10_000,
-                        format = { "$it m" },
-                        onPicked = {
-                            homeRadius = it
-                            prefs.edit { putInt(AppSettings.KEY_HOME_RADIUS_M, it) }
+                        unitLabel = radiusUnit.label,
+                        maxValue = if (inFeet) Distance.metresToFeet(MAX_HOME_RADIUS_M) else MAX_HOME_RADIUS_M,
+                        format = { if (inFeet) Distance.formatFeet(it) else Distance.formatMetres(it) },
+                        onPicked = { picked ->
+                            // Always stored in metres. In feet, the typed figure is kept too so
+                            // it reads back as typed instead of a foot or two off.
+                            homeRadius = if (inFeet) Distance.feetToMetres(picked) else picked
+                            radiusTypedFeet = if (inFeet) picked else null
+                            prefs.edit {
+                                putInt(AppSettings.KEY_HOME_RADIUS_M, homeRadius)
+                                if (inFeet) putInt(AppSettings.KEY_HOME_RADIUS_FEET, picked)
+                                else remove(AppSettings.KEY_HOME_RADIUS_FEET)
+                            }
                         }
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Show radius in",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        DistanceUnit.entries.forEach { unit ->
+                            FilterChip(
+                                selected = radiusUnit == unit,
+                                onClick = {
+                                    radiusUnit = unit
+                                    prefs.edit { putString(AppSettings.KEY_HOME_RADIUS_UNIT, unit.code) }
+                                },
+                                label = { Text(unit.label) }
+                            )
+                        }
+                    }
                     Text(
-                        text = "Shown in metres, not minutes. 150m leans on Wi-Fi being on at " +
-                            "home, where a fix is usually accurate to 20–50m. With Wi-Fi off and " +
-                            "GPS cold indoors, fixes are often only accurate to 500m+ — TapBlokPlus " +
-                            "rejects those rather than guess, and treats you as away. If that " +
-                            "happens too often, raise this rather than trust a vaguer fix.",
+                        text = (if (inFeet) {
+                            "The default of 492 ft leans on Wi-Fi being on at home, where a fix " +
+                                "is usually accurate to 65–165 ft. With Wi-Fi off and GPS cold " +
+                                "indoors, fixes are often only accurate to 1,600 ft or worse"
+                        } else {
+                            "The default of 150 m leans on Wi-Fi being on at home, where a fix " +
+                                "is usually accurate to 20–50 m. With Wi-Fi off and GPS cold " +
+                                "indoors, fixes are often only accurate to 500 m or worse"
+                        }) + " — TapBlokPlus rejects those rather than guess, and treats you as " +
+                            "away. If that happens too often, raise this rather than trust a " +
+                            "vaguer fix.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -705,12 +824,17 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 isServiceActive = isServiceRunning(context, AppMonitoringService::class.java)
+                // Coming back from the system's app permissions page
+                hasLocation = HomeGeofence.hasPermission(context)
+                if (hasLocation) locationBlocked = false
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 }
+
+private const val MAX_HOME_RADIUS_M = 10_000
 
 /** Shared with [AppOverrideActivity] so the two screens read as one app, not two. */
 @Composable

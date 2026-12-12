@@ -25,6 +25,8 @@ class SettingsFileTest {
         AppSettings.KEY_HOME_LAT to "45.5231",
         AppSettings.KEY_HOME_LON to "-122.6765",
         AppSettings.KEY_HOME_RADIUS_M to 300,
+        AppSettings.KEY_HOME_RADIUS_UNIT to "ft",
+        AppSettings.KEY_HOME_RADIUS_FEET to 984,
         AppSettings.KEY_OVERRIDE_ENABLED to false,
         AppSettings.KEY_OVERRIDE_SECONDS to 900,
         AppSettings.KEY_BREAKS_ALLOWED to 0,
