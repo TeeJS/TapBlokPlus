@@ -215,6 +215,9 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
     var stopEnabled by remember { mutableStateOf(prefs.getBoolean(AppSettings.KEY_SCHEDULE_STOP_ENABLED, true)) }
     var stopMinutes by remember { mutableStateOf(prefs.getInt(AppSettings.KEY_SCHEDULE_STOP_MINUTES, AppSettings.DEFAULT_STOP_MINUTES)) }
     var daysMask by remember { mutableStateOf(prefs.getInt(AppSettings.KEY_SCHEDULE_DAYS, AppSettings.DEFAULT_DAYS_MASK)) }
+    // Re-read on resume so the warning clears as soon as the user comes back from the
+    // system's "Alarms & reminders" page
+    var hasExactAlarms by remember { mutableStateOf(ScheduleManager.canScheduleExact(context)) }
 
     val scope = rememberCoroutineScope()
     var geofenceEnabled by remember { mutableStateOf(AppSettings.geofenceEnabled(context)) }
@@ -654,9 +657,28 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                     scheduleEnabled = it
                     prefs.edit { putBoolean(AppSettings.KEY_SCHEDULE_ENABLED, it) }
                     rescheduleAlarms()
+                    if (it && !hasExactAlarms) {
+                        context.startActivity(ScheduleManager.exactAlarmSettingsIntent(context))
+                    }
                 }
             )
             if (scheduleEnabled) {
+                if (!hasExactAlarms) {
+                    Text(
+                        text = "Allow “Alarms & reminders” so schedules start on time. " +
+                            "Without it, a scheduled session can start late or not at all.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    Button(
+                        onClick = {
+                            context.startActivity(ScheduleManager.exactAlarmSettingsIntent(context))
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Allow Alarms & reminders")
+                    }
+                }
                 TimeRow(
                     label = "Start time",
                     minutesOfDay = startMinutes,
@@ -810,6 +832,11 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                 // Coming back from the system's app permissions page
                 hasLocation = HomeGeofence.hasPermission(context)
                 if (hasLocation) locationBlocked = false
+                // Coming back from "Alarms & reminders": once granted, re-arm the schedule's
+                // alarms as exact ones (they were set inexact while it was off)
+                val nowExact = ScheduleManager.canScheduleExact(context)
+                if (nowExact && !hasExactAlarms) ScheduleManager.reschedule(context)
+                hasExactAlarms = nowExact
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

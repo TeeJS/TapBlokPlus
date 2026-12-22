@@ -4,6 +4,9 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.util.Log
 import java.util.Calendar
 
@@ -18,6 +21,21 @@ object ScheduleManager {
     private const val REQUEST_START = 100
     private const val REQUEST_STOP = 101
     private const val MINUTES_PER_DAY = 24 * 60
+
+    /**
+     * Whether "Alarms & reminders" is granted. Without it a schedule falls back to an inexact
+     * alarm, which can fire late, and Android may refuse to start the session from it.
+     */
+    fun canScheduleExact(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()
+
+    /** Opens the system's "Alarms & reminders" page for this app. */
+    fun exactAlarmSettingsIntent(context: Context): Intent =
+        Intent(
+            Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+            Uri.fromParts("package", context.packageName, null)
+        )
 
     /**
      * @param startIfInWindow when true and "now" falls inside an active schedule window,
